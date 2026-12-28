@@ -1,6 +1,7 @@
 """Render verified question records into a new Word handout."""
 import json
 import sys
+from io import BytesIO
 from pathlib import Path
 
 from docx import Document
@@ -9,7 +10,25 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
 
+def local_figure(base, name):
+    # Only use staged assets. Reject network paths, drive paths and links.
+    from pathlib import PureWindowsPath
+    path = PureWindowsPath(name)
+    if path.anchor or ".." in path.parts or ":" in name:
+        raise ValueError("插图须使用输入目录内的相对路径")
+    current = base.resolve()
+    for part in path.parts:
+        current = current / part
+        if current.is_symlink() or getattr(current, "is_junction", lambda: False)():
+            raise ValueError("插图不能经过链接目录")
+    if not current.resolve().is_relative_to(base.resolve()):
+        raise ValueError("插图超出输入目录")
+    return current
+
+
 def render(src, dest):
+    if dest.suffix.lower() != ".docx":
+        raise ValueError("请输出 .docx 文件")
     data = json.loads(src.read_text(encoding="utf-8-sig"))
     doc = Document()
     section = doc.sections[0]
@@ -69,7 +88,7 @@ def render(src, dest):
         if bool(item.get("figure")) != bool(item.get("caption")):
             raise ValueError(f"图片和图注须成对提供 {key}")
         if item.get("figure"):
-            image = doc.add_picture(str(src.parent / item["figure"]))
+            image = doc.add_picture(str(local_figure(src.parent, item["figure"])))
             scale = min(Mm(160) / image.width, Mm(115) / image.height, 1)
             image.width, image.height = int(image.width * scale), int(image.height * scale)
             p = doc.paragraphs[-1]
@@ -82,8 +101,16 @@ def render(src, dest):
         if item.get("test"):
             prompts.append(key[1] + "　" + item["test"])
     recap()
+    # Check the finished package in memory, without starting desktop Office.
+    buf = BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+    check = Document(buf)
+    if ([p.text for p in check.paragraphs] != [p.text for p in doc.paragraphs]
+            or len(check.inline_shapes) != sum(bool(i.get("figure")) for i in data["items"])):
+        raise ValueError("Word 正文或插图校验失败")
     with dest.open("xb") as out:
-        doc.save(out)
+        out.write(buf.getbuffer())
 
 
 if __name__ == "__main__":
