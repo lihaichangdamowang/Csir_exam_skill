@@ -1,4 +1,4 @@
 interface:
   display_name: "期末复习讲义"
   short_description: "从课件与教材逐题核对页码，生成简明的 Word 复习讲义"
-  default_prompt: "用 $build-exam-notes 按指定题目查课件和教材，逐题标明页码，按考点分条作答，只交付可编辑的 Word。"
+  default_prompt: "用 $build-exam-notes 优先沿用老师 PDF 的原文和列点，课本只补缺，原文无法直接作答时才做必要归纳，逐题标明页码，只交付可编辑的 Word。"
